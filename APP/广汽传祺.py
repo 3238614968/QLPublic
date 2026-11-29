@@ -13,10 +13,12 @@ cron: 30 8 * * *
 ┌──────────────────────────────────────────────────────────────┐
 │ GAC_TOKEN     【必填】账号凭证，格式：refreshToken#accessToken │
 │               多账号：① 同一变量用 @ 隔开 ② 新建多条同名变量  │
+│ GAC_POST      【选填】仅设为 1 才提交发帖，默认关闭           │
+│ GAC_REPLY     【选填】仅设为 1 才提交评论，默认关闭           │
 │ GAC_AI_BASE_URL 【选填】OpenAI 兼容接口地址，如               │
 │               https://api.openai.com/v1 或任意中转地址         │
 │ GAC_AI_KEY      【选填】上述接口的 Key，如 sk-xxx             │
-│               ★ 不填则发帖/评论退回内置文案池                 │
+│               ★ 已开启的社区动作在未配置 AI 时使用内置文案池                 │
 │ GAC_AI_MODEL    【选填】模型名，默认 gpt-4o-mini              │
 │ GAC_AI_TEMPERATURE【选填】0-2 随机性，默认 0.9（更像真人）    │
 │ GAC_CAPTCHA_SERVICE【选填】滑块平台：2captcha(默认)/          │
@@ -39,7 +41,7 @@ cron: 30 8 * * *
    的 captchaId 发给第三方打码平台，拿到 lot_number / captcha_output /
    pass_token / gen_time 四个票据回填提交，实现「自动过滑块」。
 
-🤖 关于 AI：发帖/评论优先调用 GAC_AI_* 大模型（OpenAI 兼容 chat 协议）；
+🤖 关于 AI：仅在开启发帖或评论后，才会使用 GAC_AI_* 大模型（OpenAI 兼容 chat 协议）；
    未配置或调用失败时自动退回内置「车主口语文案池」，任务不中断。
 
 ⚠️ 提醒：仅用于自有账号的协议研究。发帖内容会进入服务端审核队列，
@@ -86,6 +88,8 @@ ENV_AI_TEMP = "GAC_AI_TEMPERATURE"
 ENV_CAPTCHA_SERVICE = "GAC_CAPTCHA_SERVICE"
 ENV_CAPTCHA_KEY = "GAC_CAPTCHA_KEY"
 ENV_CAPTCHA_RETRY = "GAC_CAPTCHA_MAX_RETRY"
+ENV_POST = "GAC_POST"
+ENV_REPLY = "GAC_REPLY"
 ENV_POST_INTERVAL = "GAC_POST_MIN_INTERVAL"
 ENV_UA = "GAC_UA"
 
@@ -890,54 +894,57 @@ def do_sign(client, rules, summary):
         return "fail"
 
 
-def do_community(client, ai, min_gap, summary):
-    """社区发帖 + 评论（AI 文案）。返回备注文案。"""
+def do_community(client, ai, min_gap, summary, *, post_enabled, reply_enabled):
+    """按独立开关执行社区动作。"""
     com = Community(client)
     acc_key = client.acc.key
 
-    # ── 发帖 ──
-    if cooled_ok(f"post_{acc_key}", min_gap):
-        text, src = ai.gen_post()
-        print(f"    ✍️ 发帖文案（{src}）：{text}")
-        try:
-            cid = com.pick_channel()
-            if not cid:
-                print("    ⚠️ 无可用圈子，跳过发帖")
-                summary.append("✍️ 发帖跳过")
-            else:
-                com.publish(text, cid)
-                mark_action(f"post_{acc_key}")
-                print("    ✅ 发帖已提交（进入审核队列，过审后计任务）")
-                summary.append("✍️ 发帖已提交")
-        except ApiError as exc:
-            print(f"    ❌ 发帖失败（{exc.code}）：{exc.message}")
-            summary.append("✍️ 发帖失败")
-    else:
-        print(f"    ⏳ 发帖冷却中（间隔需 ≥{min_gap}s），跳过")
-        summary.append("✍️ 发帖冷却")
-
-    time.sleep(random.uniform(2.0, 4.0))
-
-    # ── 评论 ──
-    if cooled_ok(f"reply_{acc_key}", min_gap):
-        pid, ctx = com.pick_post()
-        if not pid:
-            print("    ⚠️ 未取到可评论帖子，跳过评论")
-            summary.append("💬 评论跳过")
-        else:
-            text, src = ai.gen_reply(ctx)
-            print(f"    💬 评论文案（{src}）：{text}  ← 帖子 {pid[:12]}")
+    if post_enabled:
+        # ── 发帖 ──
+        if cooled_ok(f"post_{acc_key}", min_gap):
+            text, src = ai.gen_post()
+            print(f"    ✍️ 发帖文案（{src}）：{text}")
             try:
-                com.reply(text, pid)
-                mark_action(f"reply_{acc_key}")
-                print("    ✅ 评论已提交（进入审核队列）")
-                summary.append("💬 评论已提交")
+                cid = com.pick_channel()
+                if not cid:
+                    print("    ⚠️ 无可用圈子，跳过发帖")
+                    summary.append("✍️ 发帖跳过")
+                else:
+                    com.publish(text, cid)
+                    mark_action(f"post_{acc_key}")
+                    print("    ✅ 发帖已提交（进入审核队列，过审后计任务）")
+                    summary.append("✍️ 发帖已提交")
             except ApiError as exc:
-                print(f"    ❌ 评论失败（{exc.code}）：{exc.message}")
-                summary.append("💬 评论失败")
-    else:
-        print(f"    ⏳ 评论冷却中（间隔需 ≥{min_gap}s），跳过")
-        summary.append("💬 评论冷却")
+                print(f"    ❌ 发帖失败（{exc.code}）：{exc.message}")
+                summary.append("✍️ 发帖失败")
+        else:
+            print(f"    ⏳ 发帖冷却中（间隔需 ≥{min_gap}s），跳过")
+            summary.append("✍️ 发帖冷却")
+
+    if post_enabled and reply_enabled:
+        time.sleep(random.uniform(2.0, 4.0))
+
+    if reply_enabled:
+        # ── 评论 ──
+        if cooled_ok(f"reply_{acc_key}", min_gap):
+            pid, ctx = com.pick_post()
+            if not pid:
+                print("    ⚠️ 未取到可评论帖子，跳过评论")
+                summary.append("💬 评论跳过")
+            else:
+                text, src = ai.gen_reply(ctx)
+                print(f"    💬 评论文案（{src}）：{text}  ← 帖子 {pid[:12]}")
+                try:
+                    com.reply(text, pid)
+                    mark_action(f"reply_{acc_key}")
+                    print("    ✅ 评论已提交（进入审核队列）")
+                    summary.append("💬 评论已提交")
+                except ApiError as exc:
+                    print(f"    ❌ 评论失败（{exc.code}）：{exc.message}")
+                    summary.append("💬 评论失败")
+        else:
+            print(f"    ⏳ 评论冷却中（间隔需 ≥{min_gap}s），跳过")
+            summary.append("💬 评论冷却")
 
 
 def do_missions(client):
@@ -988,7 +995,8 @@ def do_balance(client, summary):
         summary.append(f"🪙 余额 {balance}" + (f"(今+{today_pts})" if today_pts else ""))
 
 
-def run_account(acc, blackbox, ai, captcha, rules, dry, min_gap, total):
+def run_account(acc, blackbox, ai, captcha, rules, dry, min_gap, total, *,
+                post_enabled=False, reply_enabled=False):
     """执行单个账号的全部任务，返回 (状态, 摘要)。"""
     client = Client(acc, blackbox, dry, captcha)
     print(f"\n════════ 🙋 {acc.nick}（{acc.idx}/{total}） ════════")
@@ -1009,7 +1017,9 @@ def run_account(acc, blackbox, ai, captcha, rules, dry, min_gap, total):
     summary = []
 
     sign_state = do_sign(client, rules, summary)
-    do_community(client, ai, min_gap, summary)
+    if post_enabled or reply_enabled:
+        do_community(client, ai, min_gap, summary,
+                     post_enabled=post_enabled, reply_enabled=reply_enabled)
     do_missions(client)
     do_balance(client, summary)
 
@@ -1066,8 +1076,15 @@ def main():
         return 1
     print(f"📦 解析到 {len(accounts_raw)} 个账号")
 
-    ai = AIClient(dry)
-    if ai.using_ai:
+    post_enabled = os.environ.get(ENV_POST, "").strip() == "1"
+    reply_enabled = os.environ.get(ENV_REPLY, "").strip() == "1"
+    print(f"✍️ 社区发帖：{'开启' if post_enabled else '关闭'} · "
+          f"💬 评论：{'开启' if reply_enabled else '关闭'}")
+
+    ai = AIClient(dry) if post_enabled or reply_enabled else None
+    if ai is None:
+        print("🤖 AI 文案：社区动作已关闭，不调用模型")
+    elif ai.using_ai:
         print(f"🤖 AI 文案：已启用 chat 模式（model={ai.model}, temp={ai.temp}）")
     else:
         print("🤖 AI 文案：未配置 GAC_AI_BASE_URL/GAC_AI_KEY，使用内置文案池")
@@ -1098,7 +1115,8 @@ def main():
         acc.nick = f"账号{i}"
         try:
             state, brief = run_account(acc, blackbox, ai, captcha, rules, dry, min_gap,
-                                       len(accounts_raw))
+                                       len(accounts_raw), post_enabled=post_enabled,
+                                       reply_enabled=reply_enabled)
         except Exception as exc:
             state, brief = "fail", f"❌ {acc.nick}：执行异常（{exc.__class__.__name__}）"
             print(f"    💥 执行异常：{exc}")

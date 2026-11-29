@@ -2,7 +2,7 @@
 
 面向青龙面板和本地运行的 Python / Node.js 脚本集合，包含 APP 签到、积分任务、网站签到及验证码辅助模块。各脚本独立配置、独立运行，功能是否可用取决于第三方接口、账号状态和活动规则。
 
-按当前 `main` 分支整理（2026-11-27）：`APP/` 有 13 个 Python 脚本，`Web/` 有 2 个 Python 脚本和 3 个 JavaScript 脚本，`Tcaptcha/` 有 2 个 JavaScript 辅助模块。共 20 个文件，没有统一启动入口。
+按当前 `main` 分支整理（2026-11-29）：`APP/` 有 14 个 Python 脚本，`Web/` 有 2 个 Python 脚本和 3 个 JavaScript 脚本，`Tcaptcha/` 有 2 个 JavaScript 辅助模块。共 21 个文件，没有统一启动入口。
 
 **第一次使用：**先选一个脚本，查看[依赖](#运行环境与依赖)和[账号配置](#账号配置)，再用自己有权使用的单个账号确认任务行为。仓库里有发布内容、领取奖励和兑换等会改变账号状态的操作，不要整库自动启用。
 
@@ -22,6 +22,7 @@
 | [捷途汽车.py](APP/捷途汽车.py) | 签到、任务查询；可按本地配置处理资料、发布和分享 | `JT_TOKEN` |
 | [起亚Kia.py](APP/起亚Kia.py) | 签到、积分与社区任务；发文和评论默认开启 | `KIA_TOKEN` |
 | [奔腾YOMI.py](APP/奔腾YOMI.py) | 签到、任务与积分，回帖和图文发帖默认关闭 | `BT_YOMI_ACCOUNTS` |
+| [广汽传祺.py](APP/广汽传祺.py) | 签到、任务进度和 G 豆查询；发帖和评论默认关闭 | `GAC_TOKEN`，见[广汽传祺配置](#广汽传祺) |
 | [中国移动.py](APP/中国移动.py) | 中国移动 App 与活动任务，和下方独立的移动云盘脚本不是同一个入口 | `CMCC_*`，见[中国移动配置](#中国移动) |
 | [ZEEHO_极核.py](APP/ZEEHO_极核.py) | 签到、发帖、评论、点赞、分享 | `ZEEHO_TOKEN` |
 | [vivo积分任务.py](APP/vivo积分任务.py) | 多业务签到、任务中心、社区互动、商城活动及会员领券 | `vivo_app` |
@@ -56,7 +57,7 @@
 
 | 依赖 | 使用范围 |
 | --- | --- |
-| Python：`requests` | 多数 Python 业务脚本、中国移动的 HTTP 回退；ARCFOX 极狐和起亚 Kia 使用标准库，奔腾 YOMI 要求 `curl_cffi` |
+| Python：`requests` | 多数 Python 业务脚本（含广汽传祺）、中国移动的 HTTP 回退；ARCFOX 极狐和起亚 Kia 使用标准库，奔腾 YOMI 要求 `curl_cffi` |
 | Python：`pycryptodome` | 移动云盘、商品抢兑、追书神器、捷途汽车、中国移动的加密分支、奔腾 YOMI 密码登录；vivo 部分商城功能可选 |
 | Python：`curl_cffi` | 奔腾 YOMI 必需；中国移动优先使用，不可用时尝试回退到 `requests` |
 | Python：`httpx` | 小时工计帐 |
@@ -138,6 +139,13 @@ python 'APP/vivo积分任务.py'
 - **捷途汽车**：`JT_DRYRUN=1` 用于查询，仍可能产生本地日志或结果文件。标准运行可能执行签到和按条件提交资料；不需要新手资料流程时设 `JT_PROFILE=0`。图文和分享依赖脚本读取的本地队列或实际记录，启用定时前先确认这些文件。
 - **起亚 Kia**：`KIA_POST=false` 可关闭评论与发文；未配置时默认开启。它不是只读开关，其他任务仍可能改变账号状态。
 - **奔腾 YOMI**：社区动作默认关闭；两个独立开关见[上面的说明](#奔腾-yomi发帖与回帖默认关闭)。
+
+### 广汽传祺
+
+[广汽传祺脚本](APP/广汽传祺.py)使用 `GAC_TOKEN`，格式为 `refreshToken#accessToken`。多个账号推荐用 `@` 分隔，也支持换行。已有定时任务更新脚本后，不需要改动账号变量。
+
+- `GAC_POST=1`：启用社区发帖；`GAC_REPLY=1`：启用社区评论。两个开关独立，未设置或不为 `1` 时不执行对应动作。都关闭时，签到、每日与福利任务进度查询和 G 豆查询照常进行。
+- 开启社区动作后，若设置了 `GAC_AI_BASE_URL` 和 `GAC_AI_KEY`，脚本会向所配置的模型服务生成文案；生成评论时，请求包含所选帖子清理后的最多 120 个字符。未配置 AI 或调用失败时仍可能用内置文案提交，关闭 AI 不等于关闭发帖或评论。提交内容可能进入平台审核队列。
 
 ### 中国移动
 
@@ -241,6 +249,7 @@ python3 'APP/移动16号会员日.py'
 | 会员日、ZEEHO 极核、ARCFOX 极狐、中国移动 | 导入 `notify.send`；中国移动由 `CMCC_NOTIFY` 控制 |
 | 起亚 Kia | 依次查找 `/ql/data/scripts`、`/ql/scripts` 和脚本同目录的 `notify.py` |
 | 奔腾 YOMI | `BT_YOMI_NOTIFY=1` 时尝试导入 `sendNotify.send` |
+| 广汽传祺 | 尝试导入 `notify.send`；`GAC_NOTIFY=0` 关闭推送 |
 | 两个臻讯云版本 | 从脚本同目录导入 `./sendNotify.js` |
 | 雨云 | 优先检查 `${QL_DIR 或 /ql/data}/scripts/sendNotify.js`，再尝试同目录模块 |
 
@@ -255,6 +264,7 @@ python3 'APP/移动16号会员日.py'
 | `zhenxuan.json` | 运行工作目录下，两个臻讯云版本使用的 JWT 缓存 |
 | `rainyun.json` | 雨云脚本同目录，保存账号登录信息 |
 | `APP/bt_yomi_sessions/` | 奔腾 YOMI 会话与社区防重状态；部分文件名包含手机号 |
+| `APP/gac_token_cache.json`、`APP/gac_state.json` | 广汽传祺凭据缓存与社区动作冷却记录；不要公开或提交 |
 | 中国移动本地会话文件 | 脚本目录下的 Cookie、JWT 缓存；也可能更新已有的项目相对路径会话文件 |
 | `jetour_ql_cache.json`、`jetour_ql_result.json` | 捷途汽车脚本目录下的运行状态和结果 |
 | `kia_state.json` | 起亚 Kia 当日提交状态；脚本目录不可写时尝试系统临时目录 |
