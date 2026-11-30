@@ -15,8 +15,8 @@
 │                            token#13812345678
 │ AION_DRY_RUN          1 = 演练模式：完整走一遍流程，不发任何网络请求
 │ AION_QUESTIONNAIRE    1 = 自动完成「完善个人信息」任务（+20 积分，一次性）
-│ AION_SOCIAL           1 = 自动完成每日社区任务（默认开）：评论 2 条 +2 积分、
-│                          点赞 5 条 +1 积分（0 = 关闭）
+│ AION_SOCIAL           1 = 启用每日社区任务（默认关）：评论 2 条 +2 积分、
+│                          点赞 5 条 +1 积分（仅设为 1 时开启）
 │ AION_BOX              1 = 连签盲盒达标自动开启（默认开，0 = 关闭）
 │ AION_POST             1 = 发布一条动态尝试解锁「用车体验」任务（默认关）
 │ AION_POST_CONTENT     发帖内容，默认一句中性日常动态
@@ -53,7 +53,7 @@ UA = "okhttp/3.14.9"
 DELAY = max(1.0, float(os.environ.get("AION_DELAY") or 2))
 DRY = os.environ.get("AION_DRY_RUN", "").strip() == "1"
 DO_QUESTIONNAIRE = os.environ.get("AION_QUESTIONNAIRE", "").strip() == "1"
-DO_SOCIAL = os.environ.get("AION_SOCIAL", "1").strip() != "0"
+DO_SOCIAL = os.environ.get("AION_SOCIAL", "").strip() == "1"
 DO_BOX = os.environ.get("AION_BOX", "1").strip() != "0"
 DO_POST = os.environ.get("AION_POST", "").strip() == "1"
 POST_CONTENT = os.environ.get("AION_POST_CONTENT", "").strip() or "日常打卡，一切顺利，大家出行注意安全~"
@@ -241,9 +241,9 @@ class Account:
 
     @property
     def label(self):
-        if len(self.tel) == 11:
+        if re.fullmatch(r"[0-9]{11}", self.tel):
             return self.tel[:3] + "****" + self.tel[7:]
-        return "token:" + self.token[:6]
+        return "未提供有效手机号"
 
 
 def parse_accounts():
